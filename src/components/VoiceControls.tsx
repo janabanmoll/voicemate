@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Browser } from '@capacitor/browser'
+import { Capacitor } from '@capacitor/core'
+import { AndroidSpeechRecognition } from '../androidSpeechRecognition'
 
 type VoiceControlsProps = {
   onUseText?: (value: string) => void
@@ -36,6 +39,7 @@ type SpeechRecognitionType = {
   start: () => void
   stop: () => void
   abort: () => void
+  commitPending?: () => void
 }
 
 type SpeechWindow = Window & {
@@ -51,6 +55,7 @@ type WebsiteCommand = {
 
 const MAX_TEXT_LENGTH = 5000
 const RESTART_DELAY = 350
+const START_TIMEOUT_DELAY = 15000
 const COMMAND_REPEAT_DELAY = 1200
 const SILENCE_STOP_DELAY = 5000
 const WEBSITE_PERMISSION_KEY = 'voicemate-website-permission'
@@ -251,20 +256,59 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
   }, [])
 
   const openWebsite = useCallback((command: WebsiteCommand) => {
-    const newTab = window.open(command.url, '_blank')
-
-    if (newTab) {
-      newTab.opener = null
+    const reportOpened = () => {
       setStatus(`Opening ${command.name}...`)
       setError('')
       playSound(1000, 75)
       onAnnounce?.(`Opening ${command.name}.`)
+    }
+
+    const reportBlocked = () => {
+      setStatus('Could not open the website.')
+      setError('The browser could not open this website. Try opening it manually.')
+      onAnnounce?.('The browser could not open the website.')
+    }
+
+    if (Capacitor.isNativePlatform()) {
+      void Browser.open({ url: command.url }).then(reportOpened).catch(reportBlocked)
+      return
+    }
+
+    const newTab = window.open(command.url, '_blank')
+    if (newTab) {
+      newTab.opener = null
+      reportOpened()
     } else {
-      setStatus('Chrome blocked the new tab.')
-      setError('Chrome blocked this automatic tab. Allow pop-ups for this site or open the website manually.')
-      onAnnounce?.('The browser blocked the new tab.')
+      reportBlocked()
     }
   }, [onAnnounce, playSound])
+
+  const resetSilenceTimer = useCallback(() => {
+    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current)
+
+    silenceTimerRef.current = setTimeout(() => {
+      const activeRecognition = recognitionRef.current
+      silenceTimerRef.current = null
+      if (!mountedRef.current || !activeRecognition || !shouldRestartRef.current) return
+
+      activeRecognition.commitPending?.()
+      shouldRestartRef.current = false
+      recognitionRef.current = null
+      listeningRef.current = false
+      startingRef.current = false
+      setListening(false)
+      setStarting(false)
+      setInterimText('')
+      try {
+        activeRecognition.abort()
+      } catch {
+        // The recognition session may already be inactive.
+      }
+      setStatus('Microphone stopped after 5 seconds of silence')
+      setError('')
+      onAnnounce?.('Microphone stopped after silence.')
+    }, SILENCE_STOP_DELAY)
+  }, [onAnnounce])
 
   const confirmWebsiteOpen = useCallback(() => {
     if (!pendingWebsiteCommand) return
@@ -305,6 +349,7 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
       silenceTimerRef.current = null
     }
     const activeRecognition = recognitionRef.current
+    activeRecognition?.commitPending?.()
     recognitionRef.current = null
     listeningRef.current = false
     startingRef.current = false
@@ -381,15 +426,19 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
     const speechWindow = window as SpeechWindow
     const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition
 
-    if (!Recognition) {
-      setError('Speech recognition is not supported. Please use the latest Chrome or Edge.')
-      setStatus('Speech recognition unavailable')
-      onAnnounce?.('Speech recognition is not supported in this browser.')
-      return
-    }
-
     try {
-      const recognition = new Recognition()
+      let recognition: SpeechRecognitionType
+      if (Capacitor.isNativePlatform()) {
+        recognition = new AndroidSpeechRecognition()
+      } else {
+        if (!Recognition) {
+          setError('Speech recognition is not supported. Please use the latest Chrome or Edge.')
+          setStatus('Speech recognition unavailable')
+          onAnnounce?.('Speech recognition is not supported in this browser.')
+          return
+        }
+        recognition = new Recognition()
+      }
 
       recognition.lang = languageRef.current
       recognition.continuous = true
@@ -416,6 +465,7 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
           sessionBaseTextRef.current = voiceTextRef.current
         }
         recognitionFinalTextRef.current = ''
+        processedFinalResultsRef.current.clear()
         setStarting(false)
         setListening(true)
         setInterimText('')
@@ -424,49 +474,13 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
         setStatus('Listening — speak naturally')
         onAnnounce?.('Microphone active.')
 
-        if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current)
-        silenceTimerRef.current = setTimeout(() => {
-          if (!mountedRef.current || recognitionRef.current !== recognition) return
-          shouldRestartRef.current = false
-          recognitionRef.current = null
-          listeningRef.current = false
-          startingRef.current = false
-          setListening(false)
-          setStarting(false)
-          setInterimText('')
-          try {
-            recognition.abort()
-          } catch {
-            // The recognition session may already be inactive.
-          }
-          setStatus('Microphone stopped after 5 seconds of silence')
-          setError('')
-          onAnnounce?.('Microphone stopped after silence.')
-        }, SILENCE_STOP_DELAY)
+        if (!silenceTimerRef.current) resetSilenceTimer()
       }
 
       recognition.onresult = (event: SpeechRecognitionEventType) => {
         if (!mountedRef.current || recognitionRef.current !== recognition) return
 
-        if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current)
-        silenceTimerRef.current = setTimeout(() => {
-          if (!mountedRef.current || recognitionRef.current !== recognition) return
-          shouldRestartRef.current = false
-          recognitionRef.current = null
-          listeningRef.current = false
-          startingRef.current = false
-          setListening(false)
-          setStarting(false)
-          setInterimText('')
-          try {
-            recognition.abort()
-          } catch {
-            // The recognition session may already be inactive.
-          }
-          setStatus('Microphone stopped after 5 seconds of silence')
-          setError('')
-          onAnnounce?.('Microphone stopped after silence.')
-        }, SILENCE_STOP_DELAY)
+        resetSilenceTimer()
 
         let completeInterimText = ''
         let changedFinalText = ''
@@ -570,7 +584,11 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
             clearTimeout(silenceTimerRef.current)
             silenceTimerRef.current = null
           }
-          setError('Microphone permission denied. Allow microphone access in Chrome site settings, then press Start Microphone.')
+          setError(
+            Capacitor.isNativePlatform()
+              ? 'Microphone permission denied. Allow microphone access in Android settings, then try again.'
+              : 'Microphone permission denied. Allow microphone access in browser site settings, then try again.',
+          )
           setStatus('Microphone permission required')
           onAnnounce?.('Microphone permission denied.')
           return
@@ -594,8 +612,20 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
             clearTimeout(silenceTimerRef.current)
             silenceTimerRef.current = null
           }
-          setError('Chrome speech recognition reported a network error. Internet may be required.')
+          setError('Speech recognition reported a network error. Internet may be required.')
           onAnnounce?.('Speech recognition network error.')
+          return
+        }
+
+        if (event.error === 'not-supported') {
+          shouldRestartRef.current = false
+          if (silenceTimerRef.current) {
+            clearTimeout(silenceTimerRef.current)
+            silenceTimerRef.current = null
+          }
+          setError('Speech recognition is not available on this device.')
+          setStatus('Speech recognition unavailable')
+          onAnnounce?.('Speech recognition is not available on this device.')
           return
         }
 
@@ -606,11 +636,6 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
 
       recognition.onend = () => {
         if (recognitionRef.current !== recognition) return
-
-        if (silenceTimerRef.current) {
-          clearTimeout(silenceTimerRef.current)
-          silenceTimerRef.current = null
-        }
 
         if (startTimeoutRef.current) {
           clearTimeout(startTimeoutRef.current)
@@ -647,7 +672,11 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
         recognitionRef.current = null
         setStarting(false)
         setListening(false)
-        setError('Microphone did not start. Check browser permissions and try again.')
+        setError(
+          Capacitor.isNativePlatform()
+            ? 'Microphone did not start. Check Android permissions and try again.'
+            : 'Microphone did not start. Check browser permissions and try again.',
+        )
         setStatus('Microphone did not start')
         onAnnounce?.('The microphone did not start.')
 
@@ -656,7 +685,7 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
         } catch {
           // The browser may have already discarded the recognition session.
         }
-      }, 4000)
+      }, START_TIMEOUT_DELAY)
     } catch {
       if (startTimeoutRef.current) {
         clearTimeout(startTimeoutRef.current)
@@ -664,11 +693,15 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
       }
       startingRef.current = false
       setStarting(false)
-      setError('Could not start the microphone. Check browser microphone permissions.')
+      setError(
+        Capacitor.isNativePlatform()
+          ? 'Could not start the microphone. Check Android microphone permissions.'
+          : 'Could not start the microphone. Check browser microphone permissions.',
+      )
       setStatus('Microphone could not start')
       onAnnounce?.('The microphone could not be started.')
     }
-  }, [onAnnounce, openWebsite, screenReaderMode, updateText])
+  }, [onAnnounce, openWebsite, resetSilenceTimer, screenReaderMode, updateText])
 
   const stopRecognition = useCallback(() => {
     if (restartTimerRef.current) {
@@ -692,6 +725,7 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
     processedFinalResultsRef.current.clear()
 
     const recognition = recognitionRef.current
+    recognition?.commitPending?.()
     recognitionRef.current = null
     listeningRef.current = false
     startingRef.current = false

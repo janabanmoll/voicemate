@@ -70,7 +70,7 @@ button:disabled {
 .app {
   width: min(1240px, 100%);
   margin: 0 auto;
-  padding: 0 30px;
+  padding: 0 max(30px, env(safe-area-inset-right)) 0 max(30px, env(safe-area-inset-left));
 }
 
 .navbar {
@@ -681,7 +681,7 @@ footer {
 
 @media (max-width: 850px) {
   .app {
-    padding: 0 22px;
+    padding: 0 max(22px, env(safe-area-inset-right)) 0 max(22px, env(safe-area-inset-left));
   }
 
   .workspace {
@@ -704,7 +704,7 @@ footer {
 
 @media (max-width: 700px) {
   .app {
-    padding: 0 16px;
+    padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
   }
 
   .navbar {
@@ -763,7 +763,7 @@ footer {
 
 @media (max-width: 420px) {
   .app {
-    padding: 0 12px;
+    padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
   }
 
   .navbar {
