@@ -1,12 +1,12 @@
 # VoiceMate
 
-An accessible browser voice assistant built with React, TypeScript and Vite. VoiceMate turns speech into text, reads text aloud, and can open common websites from spoken commands.
+An accessible voice assistant built with React, TypeScript and Vite. VoiceMate turns speech into text, reads text aloud, and can open common websites from spoken commands.
 
 ## Features
 
-- **Voice to text** using the browser Speech Recognition API, with continuous listening, interim results and automatic stop after 5 seconds of silence.
+- **Voice to text** using browser speech recognition, with interim results and automatic stop after 5 seconds of silence.
 - **Text to speech** using the browser Speech Synthesis API, with per-language voice selection, adjustable speed, pitch and volume, plus copy, paste, download and clear actions.
-- **Voice commands** such as “open YouTube”, “open Google Maps” or “open WhatsApp”, with an explicit one-time permission dialog and a reset control.
+- **Voice commands** for common services such as YouTube, Google Maps, WhatsApp, TikTok, Spotify, Telegram, X, LinkedIn, Reddit and Zoom, with an explicit one-time permission dialog and a reset control. On mobile, supported app links can open the installed app; the HTTPS website is used when the app is unavailable or the platform does not handle the link.
 - **Accessibility settings** for large text, high contrast, reduced motion and spoken status guidance. Preferences are saved in `localStorage`.
 - **Installable PWA** with a web app manifest, service worker and offline-capable production build.
 - Keyboard and screen-reader support, including a skip link, labelled controls, focus management in the permission dialog, and polite live status messages.
@@ -16,7 +16,7 @@ An accessible browser voice assistant built with React, TypeScript and Vite. Voi
 
 ## Requirements
 
-- A recent Chrome or Edge browser for speech recognition.
+- A recent Chrome or Edge browser for web speech recognition.
 - A working microphone and microphone permission for voice input.
 - Internet access may be required by the browser's speech recognition service.
 - HTTPS or `localhost` for clipboard and service worker features.

@@ -11,6 +11,11 @@ node_modules
 dist
 dist-ssr
 *.local
+android/.gradle
+android/app/build
+android/build
+android/captures
+android/local.properties
 
 # Editor directories and files
 .vscode/*
