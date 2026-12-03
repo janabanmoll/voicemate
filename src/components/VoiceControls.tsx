@@ -1,7 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Browser } from '@capacitor/browser'
-import { Capacitor } from '@capacitor/core'
-import { AndroidSpeechRecognition } from '../androidSpeechRecognition'
 
 type VoiceControlsProps = {
   onUseText?: (value: string) => void
@@ -39,7 +36,6 @@ type SpeechRecognitionType = {
   start: () => void
   stop: () => void
   abort: () => void
-  commitPending?: () => void
 }
 
 type SpeechWindow = Window & {
@@ -50,6 +46,7 @@ type SpeechWindow = Window & {
 type WebsiteCommand = {
   name: string
   url: string
+  mobileUrl?: string
   phrases: string[]
 }
 
@@ -74,6 +71,7 @@ const websiteCommands: WebsiteCommand[] = [
   {
     name: 'WhatsApp',
     url: 'https://web.whatsapp.com/',
+    mobileUrl: 'https://wa.me/',
     phrases: ['open whatsapp', 'open whats app', 'whatsapp kholo', 'whatsapp khol do', 'व्हाट्सऐप खोलो', 'व्हाट्सएप खोलो', 'ਵਟਸਐਪ ਖੋਲ੍ਹੋ'],
   },
   {
@@ -126,6 +124,41 @@ const websiteCommands: WebsiteCommand[] = [
     url: 'https://www.wikipedia.org/',
     phrases: ['open wikipedia', 'wikipedia kholo', 'wikipedia khol do', 'विकिपीडिया खोलो', 'ਵਿਕੀਪੀਡੀਆ ਖੋਲ੍ਹੋ'],
   },
+  {
+    name: 'TikTok',
+    url: 'https://www.tiktok.com/',
+    phrases: ['open tiktok', 'tiktok kholo', 'tiktok khol do', 'टिकटॉक खोलो', 'ਟਿਕਟਾਕ ਖੋਲ੍ਹੋ'],
+  },
+  {
+    name: 'Spotify',
+    url: 'https://open.spotify.com/',
+    phrases: ['open spotify', 'spotify kholo', 'spotify khol do', 'स्पॉटिफाई खोलो', 'ਸਪੌਟੀਫਾਈ ਖੋਲ੍ਹੋ'],
+  },
+  {
+    name: 'Telegram',
+    url: 'https://t.me/',
+    phrases: ['open telegram', 'telegram kholo', 'telegram khol do', 'टेलीग्राम खोलो', 'ਟੈਲੀਗ੍ਰਾਮ ਖੋਲ੍ਹੋ'],
+  },
+  {
+    name: 'X',
+    url: 'https://x.com/',
+    phrases: ['open x app', 'open twitter', 'twitter kholo', 'twitter khol do', 'ट्विटर खोलो', 'ਟਵਿੱਟਰ ਖੋਲ੍ਹੋ'],
+  },
+  {
+    name: 'LinkedIn',
+    url: 'https://www.linkedin.com/',
+    phrases: ['open linkedin', 'linkedin kholo', 'linkedin khol do', 'लिंक्डइन खोलो', 'ਲਿੰਕਡਇਨ ਖੋਲ੍ਹੋ'],
+  },
+  {
+    name: 'Reddit',
+    url: 'https://www.reddit.com/',
+    phrases: ['open reddit', 'reddit kholo', 'reddit khol do', 'रेडिट खोलो', 'ਰੈਡਿਟ ਖੋਲ੍ਹੋ'],
+  },
+  {
+    name: 'Zoom',
+    url: 'https://zoom.us/',
+    phrases: ['open zoom', 'zoom kholo', 'zoom khol do', 'ज़ूम खोलो', 'ਜ਼ੂਮ ਖੋਲ੍ਹੋ'],
+  },
 ]
 
 function normalizeText(value: string) {
@@ -170,6 +203,12 @@ function removeAllWebsiteCommands(value: string) {
   }
 
   return result.replace(/\s+/g, ' ').trim()
+}
+
+function isMobileBrowser() {
+  const userAgent = navigator.userAgent || ''
+  return /android|iphone|ipad|ipod/i.test(userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 }
 
 function readWebsitePermission() {
@@ -256,11 +295,14 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
   }, [])
 
   const openWebsite = useCallback((command: WebsiteCommand) => {
+    const mobileBrowser = isMobileBrowser()
+    const url = mobileBrowser ? command.mobileUrl || command.url : command.url
+
     const reportOpened = () => {
-      setStatus(`Opening ${command.name}...`)
+      setStatus(`Opening ${command.name}${mobileBrowser ? ' app or website' : ''}...`)
       setError('')
       playSound(1000, 75)
-      onAnnounce?.(`Opening ${command.name}.`)
+      onAnnounce?.(`Opening ${command.name}${mobileBrowser ? ' app or website' : ''}.`)
     }
 
     const reportBlocked = () => {
@@ -269,12 +311,17 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
       onAnnounce?.('The browser could not open the website.')
     }
 
-    if (Capacitor.isNativePlatform()) {
-      void Browser.open({ url: command.url }).then(reportOpened).catch(reportBlocked)
+    if (mobileBrowser) {
+      reportOpened()
+      try {
+        window.location.assign(url)
+      } catch {
+        reportBlocked()
+      }
       return
     }
 
-    const newTab = window.open(command.url, '_blank')
+    const newTab = window.open(url, '_blank')
     if (newTab) {
       newTab.opener = null
       reportOpened()
@@ -291,7 +338,6 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
       silenceTimerRef.current = null
       if (!mountedRef.current || !activeRecognition || !shouldRestartRef.current) return
 
-      activeRecognition.commitPending?.()
       shouldRestartRef.current = false
       recognitionRef.current = null
       listeningRef.current = false
@@ -349,7 +395,6 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
       silenceTimerRef.current = null
     }
     const activeRecognition = recognitionRef.current
-    activeRecognition?.commitPending?.()
     recognitionRef.current = null
     listeningRef.current = false
     startingRef.current = false
@@ -427,18 +472,13 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
     const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition
 
     try {
-      let recognition: SpeechRecognitionType
-      if (Capacitor.isNativePlatform()) {
-        recognition = new AndroidSpeechRecognition()
-      } else {
-        if (!Recognition) {
-          setError('Speech recognition is not supported. Please use the latest Chrome or Edge.')
-          setStatus('Speech recognition unavailable')
-          onAnnounce?.('Speech recognition is not supported in this browser.')
-          return
-        }
-        recognition = new Recognition()
+      if (!Recognition) {
+        setError('Speech recognition is not supported. Please use the latest Chrome or Edge.')
+        setStatus('Speech recognition unavailable')
+        onAnnounce?.('Speech recognition is not supported in this browser.')
+        return
       }
+      const recognition: SpeechRecognitionType = new Recognition()
 
       recognition.lang = languageRef.current
       recognition.continuous = true
@@ -584,11 +624,7 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
             clearTimeout(silenceTimerRef.current)
             silenceTimerRef.current = null
           }
-          setError(
-            Capacitor.isNativePlatform()
-              ? 'Microphone permission denied. Allow microphone access in Android settings, then try again.'
-              : 'Microphone permission denied. Allow microphone access in browser site settings, then try again.',
-          )
+          setError('Microphone permission denied. Allow microphone access in browser site settings, then try again.')
           setStatus('Microphone permission required')
           onAnnounce?.('Microphone permission denied.')
           return
@@ -672,11 +708,7 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
         recognitionRef.current = null
         setStarting(false)
         setListening(false)
-        setError(
-          Capacitor.isNativePlatform()
-            ? 'Microphone did not start. Check Android permissions and try again.'
-            : 'Microphone did not start. Check browser permissions and try again.',
-        )
+        setError('Microphone did not start. Check browser permissions and try again.')
         setStatus('Microphone did not start')
         onAnnounce?.('The microphone did not start.')
 
@@ -693,11 +725,7 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
       }
       startingRef.current = false
       setStarting(false)
-      setError(
-        Capacitor.isNativePlatform()
-          ? 'Could not start the microphone. Check Android microphone permissions.'
-          : 'Could not start the microphone. Check browser microphone permissions.',
-      )
+      setError('Could not start the microphone. Check browser microphone permissions.')
       setStatus('Microphone could not start')
       onAnnounce?.('The microphone could not be started.')
     }
@@ -725,7 +753,6 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
     processedFinalResultsRef.current.clear()
 
     const recognition = recognitionRef.current
-    recognition?.commitPending?.()
     recognitionRef.current = null
     listeningRef.current = false
     startingRef.current = false
@@ -985,10 +1012,10 @@ function VoiceControls({ onUseText, onAnnounce, screenReaderMode = false }: Voic
               Website Permission <span aria-hidden="true">🔐</span>
             </h2>
             <p id="website-permission-description" style={{ lineHeight: 1.6, overflowWrap: 'anywhere' }}>
-              Allow VoiceMate to open <strong>{pendingWebsiteCommand.name}</strong> in a new tab?
+              Allow VoiceMate to open <strong>{pendingWebsiteCommand.name}</strong>?
             </p>
             <p id="website-permission-instructions" style={{ fontSize: '14px', lineHeight: 1.5 }}>
-              If you allow, future website commands will open automatically. You can reset this permission in VoiceMate. Press Escape, or choose Deny, to cancel.
+              On mobile, this may open the app if it is installed; otherwise its website opens. If you allow, future voice commands will open automatically. You can reset this permission in VoiceMate. Press Escape, or choose Deny, to cancel.
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '12px', marginTop: '24px' }}>
               <button
